@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 — 2026-12-07
 
 ### Packaging
 
@@ -8,6 +8,7 @@
   becoming the default handler for audio, video and images on systems without
   an explicit default; it now only runs when launched explicitly or opened
   with a file argument.
+- Updated macOS Gatekeeper instructions for the current System Settings flow.
 
 ### Conversion
 

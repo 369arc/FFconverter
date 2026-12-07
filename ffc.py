@@ -39,7 +39,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 # A desktop application must fail with a readable message, not a bare traceback,
 # when its GUI dependencies are missing.

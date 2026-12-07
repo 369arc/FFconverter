@@ -38,11 +38,11 @@ flatpak-builder --user --install --force-clean build-dir \
 ```bash
 python3 -m unittest discover -s tests -v
 ./packaging/build-deb.sh
-dpkg-deb -c dist/ffconverter_1.1.0_all.deb
+dpkg-deb -c dist/ffconverter_1.1.1_all.deb
 ./packaging/build-rpm.sh
-rpm -qlp dist/FFConverter-1.1.0-1.noarch.rpm
+rpm -qlp dist/FFConverter-1.1.1-1.noarch.rpm
 ./packaging/build-appimage.sh
-./dist/FFConverter-1.1.0-x86_64.AppImage --appimage-extract-and-run --version
+./dist/FFConverter-1.1.1-x86_64.AppImage --appimage-extract-and-run --version
 ./packaging/build-flatpak.sh
 ```
 

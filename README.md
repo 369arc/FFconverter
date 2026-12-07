@@ -59,7 +59,7 @@ available:
 `ffmpeg.exe`, and `ffprobe.exe`:
 
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.0-windows-x86_64.zip" -OutFile "FFConverter.zip"
+Invoke-WebRequest -Uri "https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.1-windows-x86_64.zip" -OutFile "FFConverter.zip"
 Expand-Archive -Path "FFConverter.zip" -DestinationPath "."
 .\FFConverter\FFConverter.exe
 ```
@@ -68,7 +68,7 @@ Expand-Archive -Path "FFConverter.zip" -DestinationPath "."
 it is unpacked to a temporary directory on each run:
 
 ```powershell
-Invoke-WebRequest -Uri "https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.0-windows-x86_64.exe" -OutFile "FFConverter.exe"
+Invoke-WebRequest -Uri "https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.1-windows-x86_64.exe" -OutFile "FFConverter.exe"
 .\FFConverter.exe
 ```
 
@@ -83,8 +83,8 @@ protection.
 FFmpeg is bundled. Download the DMG for your architecture, open it, and drag
 `FFConverter.app` to Applications:
 
-- Apple Silicon: `FFConverter-1.1.0-macos-arm64.dmg`
-- Intel: `FFConverter-1.1.0-macos-x86_64.dmg`
+- Apple Silicon: `FFConverter-1.1.1-macos-arm64.dmg`
+- Intel: `FFConverter-1.1.1-macos-x86_64.dmg`
 
 The macOS build is ad-hoc signed but **not notarized**. On first launch macOS
 may say: “Apple could not verify ‘FFConverter’ is free of malware…”. This is
@@ -96,8 +96,8 @@ Gatekeeper, not a virus report. After verifying the SHA256 checksum, use
 
 ```bash
 sudo apt install ffmpeg
-curl -LO https://github.com/369arc/FFconverter/releases/latest/download/ffconverter_1.1.0_all.deb
-sudo apt install ./ffconverter_1.1.0_all.deb
+curl -LO https://github.com/369arc/FFconverter/releases/latest/download/ffconverter_1.1.1_all.deb
+sudo apt install ./ffconverter_1.1.1_all.deb
 FFConverter
 ```
 
@@ -109,8 +109,8 @@ dependencies are bundled inside it.
 
 ```bash
 sudo dnf install ffmpeg          # from RPM Fusion if it is not in your repos
-curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.0-1.noarch.rpm
-sudo dnf install ./FFConverter-1.1.0-1.noarch.rpm
+curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.1-1.noarch.rpm
+sudo dnf install ./FFConverter-1.1.1-1.noarch.rpm
 FFConverter
 ```
 
@@ -138,8 +138,8 @@ The release includes a Flatpak bundle. It requires the
 `org.freedesktop.Platform` 25.08 runtime from Flathub:
 
 ```bash
-curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.0-x86_64.flatpak
-flatpak install --user ./FFConverter-1.1.0-x86_64.flatpak
+curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.1-x86_64.flatpak
+flatpak install --user ./FFConverter-1.1.1-x86_64.flatpak
 flatpak run com.ffconverter.FFConverter
 ```
 
@@ -157,13 +157,13 @@ dependencies. It uses the system FFmpeg for conversions and needs glibc 2.35+
 (Ubuntu 22.04 or newer).
 
 ```bash
-curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.0-x86_64.AppImage
-chmod +x FFConverter-1.1.0-x86_64.AppImage
-./FFConverter-1.1.0-x86_64.AppImage
+curl -LO https://github.com/369arc/FFconverter/releases/latest/download/FFConverter-1.1.1-x86_64.AppImage
+chmod +x FFConverter-1.1.1-x86_64.AppImage
+./FFConverter-1.1.1-x86_64.AppImage
 ```
 
 If FUSE is unavailable, run it with
-`./FFConverter-1.1.0-x86_64.AppImage --appimage-extract-and-run`.
+`./FFConverter-1.1.1-x86_64.AppImage --appimage-extract-and-run`.
 
 ## Build from source
 
