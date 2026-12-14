@@ -3823,6 +3823,11 @@ class FFConverterApp(CTkDnD):
             input_name = Path(job["input_path"]).name
             duration = self._get_file_duration(job["input_path"])
 
+            # ffprobe can block for up to 15 seconds, so cancellation may
+            # arrive while we were waiting for the duration.
+            if self.cancel_requested:
+                break
+
             self._post(
                 lambda i=index, n=input_name: self._set_status(
                     mode, f"Status: Converting {i + 1}/{total}: {n}"

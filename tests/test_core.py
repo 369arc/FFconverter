@@ -310,5 +310,90 @@ class FrozenPathTests(unittest.TestCase):
             self.assertEqual(ffc._get_ffmpeg_path(), expected)
 
 
+class CancelTests(unittest.TestCase):
+    def make_app(self):
+        app = object.__new__(ffc.FFConverterApp)
+        app.conversion_running = True
+        app.cancel_requested = False
+        app.conversion_mode = "Video"
+        app.active_conversion_process = None
+        app.output_dir = Var("/tmp/out")
+
+        app._post = mock.Mock(side_effect=lambda callback: callback())
+        app._set_status = mock.Mock()
+        app._set_progress = mock.Mock()
+        app._set_convert_button = mock.Mock()
+        app._conversion_finished = mock.Mock()
+        return app
+
+    def make_job(self, name):
+        return {
+            "input_path": f"/tmp/{name}",
+            "output_file": mock.MagicMock(),
+            "cmd": ["ffmpeg", "-i", f"/tmp/{name}", "/tmp/out.mp4"],
+        }
+
+    def test_cancel_during_duration_probe_skips_ffmpeg(self):
+        app = self.make_app()
+        job = self.make_job("clip.mp4")
+
+        def probe(path):
+            app.cancel_requested = True
+            return 10.0
+
+        app._get_file_duration = mock.Mock(side_effect=probe)
+        app._run_ffmpeg = mock.Mock(return_value=(0, ""))
+
+        app._conversion_worker("Video", [job])
+
+        app._get_file_duration.assert_called_once_with("/tmp/clip.mp4")
+        app._run_ffmpeg.assert_not_called()
+        app._set_status.assert_not_called()
+        app._conversion_finished.assert_called_once_with("Video", 1, 0, [])
+
+    def test_cancel_before_first_job_skips_probe_and_ffmpeg(self):
+        app = self.make_app()
+        app.cancel_requested = True
+        app._get_file_duration = mock.Mock()
+        app._run_ffmpeg = mock.Mock()
+
+        app._conversion_worker("Video", [self.make_job("clip.mp4")])
+
+        app._get_file_duration.assert_not_called()
+        app._run_ffmpeg.assert_not_called()
+        app._conversion_finished.assert_called_once_with("Video", 1, 0, [])
+
+    def test_without_cancel_runs_ffmpeg_and_completes(self):
+        app = self.make_app()
+        app._get_file_duration = mock.Mock(return_value=10.0)
+        app._run_ffmpeg = mock.Mock(return_value=(0, ""))
+
+        app._conversion_worker("Video", [self.make_job("clip.mp4")])
+
+        app._run_ffmpeg.assert_called_once()
+        app._conversion_finished.assert_called_once_with("Video", 1, 1, [])
+        app._set_progress.assert_called_with("Video", 1.0)
+        statuses = [call.args[1] for call in app._set_status.call_args_list]
+        self.assertTrue(any("Converting 1/1" in status for status in statuses))
+        self.assertTrue(any("Completed 1/1" in status for status in statuses))
+
+    def test_cancel_after_failed_ffmpeg_breaks_loop(self):
+        app = self.make_app()
+        first = self.make_job("first.mp4")
+        second = self.make_job("second.mp4")
+        app._get_file_duration = mock.Mock(return_value=10.0)
+
+        def run_ffmpeg(job, index, total, duration, mode):
+            app.cancel_requested = True
+            return 1, "boom"
+
+        app._run_ffmpeg = mock.Mock(side_effect=run_ffmpeg)
+
+        app._conversion_worker("Video", [first, second])
+
+        self.assertEqual(app._run_ffmpeg.call_count, 1)
+        app._conversion_finished.assert_called_once_with("Video", 2, 0, [])
+
+
 if __name__ == "__main__":
     unittest.main()
