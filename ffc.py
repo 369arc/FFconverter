@@ -133,6 +133,23 @@ def _get_ffmpeg_path():
     if os.environ.get("APPDIR"):
         bundled.insert(0, Path(os.environ["APPDIR"]) / "usr" / "bin" / exe)
 
+    # PyInstaller builds: the portable onedir ZIP keeps FFmpeg next to the
+    # executable, while single-file builds unpack it into sys._MEIPASS.
+    # Only look next to the Python executable when frozen, or a system
+    # /usr/bin/ffmpeg would shadow a bundled build during normal runs.
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass or getattr(sys, "frozen", False):
+        frozen_dirs = []
+        if meipass:
+            frozen_dirs.append(Path(meipass))
+        frozen_dirs.append(Path(sys.executable).resolve().parent)
+        seen = set(bundled)
+        for directory in frozen_dirs:
+            candidate = directory / exe
+            if candidate not in seen:
+                bundled.append(candidate)
+                seen.add(candidate)
+
     for path in bundled:
         if path.is_file():
             return str(path)

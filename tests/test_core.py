@@ -4,9 +4,13 @@ Run with: python3 -m unittest discover -s tests -v
 No X display is required because no Tk root is created.
 """
 
+import os
+import sys
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from unittest import mock
 
 import ffc
 
@@ -235,6 +239,75 @@ class ValidationTests(BaseAppTest):
         valid, rejected = app._validate_files(["/tmp/notes.txt"], "Video")
         self.assertEqual(valid, [])
         self.assertEqual(rejected, ["/tmp/notes.txt"])
+
+
+class FrozenPathTests(unittest.TestCase):
+    def setUp(self):
+        self.exe_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self.current_dir = self.root / "app" / "current"
+        self.current_dir.mkdir(parents=True)
+        self.exe_dir = self.root / "portable"
+        self.exe_dir.mkdir()
+        self.meipass = self.root / "internal"
+        self.meipass.mkdir()
+        self.executable = self.exe_dir / "FFConverter.exe"
+
+    def _patched_paths(self, meipass, frozen=False):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(
+            mock.patch.object(ffc, "CURRENT_DIR", self.current_dir, create=True)
+        )
+        stack.enter_context(
+            mock.patch.object(
+                sys, "executable", str(self.executable), create=True
+            )
+        )
+        stack.enter_context(
+            mock.patch.object(sys, "_MEIPASS", meipass, create=True)
+        )
+        stack.enter_context(
+            mock.patch.object(sys, "frozen", frozen, create=True)
+        )
+        stack.enter_context(mock.patch.object(ffc.shutil, "which", return_value=None))
+        env = dict(os.environ)
+        env.pop("APPDIR", None)
+        stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+        return stack
+
+    def _touch_ffmpeg(self, directory):
+        path = directory / self.exe_name
+        path.write_text("x")
+        return str(path)
+
+    def test_executable_dir_found_when_meipass_is_empty(self):
+        expected = self._touch_ffmpeg(self.exe_dir)
+        with self._patched_paths(str(self.meipass)):
+            self.assertEqual(ffc._get_ffmpeg_path(), expected)
+
+    def test_meipass_found(self):
+        expected = self._touch_ffmpeg(self.meipass)
+        with self._patched_paths(str(self.meipass)):
+            self.assertEqual(ffc._get_ffmpeg_path(), expected)
+
+    def test_meipass_wins_over_executable_dir(self):
+        self._touch_ffmpeg(self.exe_dir)
+        expected = self._touch_ffmpeg(self.meipass)
+        with self._patched_paths(str(self.meipass)):
+            self.assertEqual(ffc._get_ffmpeg_path(), expected)
+
+    def test_executable_dir_ignored_when_not_frozen(self):
+        self._touch_ffmpeg(self.exe_dir)
+        with self._patched_paths(None, frozen=False):
+            self.assertEqual(ffc._get_ffmpeg_path(), self.exe_name)
+
+    def test_executable_dir_found_when_frozen_without_meipass(self):
+        expected = self._touch_ffmpeg(self.exe_dir)
+        with self._patched_paths(None, frozen=True):
+            self.assertEqual(ffc._get_ffmpeg_path(), expected)
 
 
 if __name__ == "__main__":
