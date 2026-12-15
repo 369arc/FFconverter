@@ -395,5 +395,113 @@ class CancelTests(unittest.TestCase):
         app._conversion_finished.assert_called_once_with("Video", 2, 0, [])
 
 
+class DialogHelperTests(unittest.TestCase):
+    def make_app(self):
+        return object.__new__(ffc.FFConverterApp)
+
+    def _patch_darwin(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(mock.patch.object(ffc.os, "name", "posix"))
+        stack.enter_context(
+            mock.patch.object(
+                ffc.os,
+                "uname",
+                return_value=mock.Mock(sysname="Darwin"),
+                create=True,
+            )
+        )
+        return stack
+
+    def _mock_run(self, stdout="", returncode=0):
+        runner = mock.Mock(
+            return_value=mock.Mock(stdout=stdout, returncode=returncode)
+        )
+        patcher = mock.patch.object(ffc.subprocess, "run", runner)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return runner
+
+    def _script(self, runner):
+        cmd = runner.call_args.args[0]
+        self.assertEqual(cmd[:2], ["osascript", "-e"])
+        return cmd[2]
+
+    def test_applescript_escape_handles_backslash_before_quote(self):
+        self.assertEqual(
+            ffc._applescript_escape('a\\b "c"'),
+            'a\\\\b \\"c\\"',
+        )
+
+    def test_file_dialog_returns_multiple_paths(self):
+        app = self.make_app()
+        with self._patch_darwin():
+            runner = self._mock_run("/tmp/clip one.mp4\n/tmp/clip two.mkv\n")
+            result = app._native_file_dialog("Open Files", "/tmp")
+        self.assertEqual(result, ["/tmp/clip one.mp4", "/tmp/clip two.mkv"])
+        runner.assert_called_once()
+
+    def test_file_dialog_keeps_comma_space_in_path(self):
+        app = self.make_app()
+        with self._patch_darwin():
+            runner = self._mock_run("/tmp/clip, part 2.mp4\n/tmp/other.mp4\n")
+            result = app._native_file_dialog("Open Files", "/tmp")
+        self.assertEqual(result, ["/tmp/clip, part 2.mp4", "/tmp/other.mp4"])
+        self.assertEqual(runner.call_count, 1)
+
+    def test_file_dialog_keeps_unicode_line_separator_in_path(self):
+        app = self.make_app()
+        with self._patch_darwin():
+            runner = self._mock_run("/tmp/a\u2028b.mp4\n/tmp/c.mp4\n")
+            result = app._native_file_dialog("Open Files", "/tmp")
+        self.assertEqual(result, ["/tmp/a\u2028b.mp4", "/tmp/c.mp4"])
+        runner.assert_called_once()
+
+    def test_file_dialog_escapes_title_and_initial_dir(self):
+        app = self.make_app()
+        title = 'Open "video" \\ files'
+        initial_dir = '/tmp/My "Clips" \\ 2026'
+        with self._patch_darwin():
+            runner = self._mock_run("/tmp/a.mp4\n")
+            result = app._native_file_dialog(title, initial_dir)
+        self.assertEqual(result, ["/tmp/a.mp4"])
+        script = self._script(runner)
+        self.assertIn('prompt "Open \\"video\\" \\\\ files"', script)
+        self.assertIn('POSIX file "/tmp/My \\"Clips\\" \\\\ 2026"', script)
+        self.assertNotIn('prompt "Open "video"', script)
+        self.assertNotIn('POSIX file "/tmp/My "Clips"', script)
+        self.assertIn(
+            "set AppleScript's text item delimiters to linefeed", script
+        )
+
+    def test_file_dialog_cancel_returns_none(self):
+        app = self.make_app()
+        with self._patch_darwin():
+            self._mock_run("", returncode=1)
+            result = app._native_file_dialog("Open Files", "/tmp")
+        self.assertIsNone(result)
+
+    def test_directory_dialog_returns_path_and_escapes_labels(self):
+        app = self.make_app()
+        title = 'Pick "folder" \\ here'
+        initial_dir = '/tmp/My "Clips" \\ 2026'
+        with self._patch_darwin():
+            runner = self._mock_run("/tmp/My Clips\n")
+            result = app._native_directory_dialog(title, initial_dir)
+        self.assertEqual(result, "/tmp/My Clips")
+        script = self._script(runner)
+        self.assertIn('prompt "Pick \\"folder\\" \\\\ here"', script)
+        self.assertIn('POSIX file "/tmp/My \\"Clips\\" \\\\ 2026"', script)
+        self.assertNotIn('prompt "Pick "folder"', script)
+        self.assertNotIn('POSIX file "/tmp/My "Clips"', script)
+
+    def test_directory_dialog_cancel_returns_none(self):
+        app = self.make_app()
+        with self._patch_darwin():
+            self._mock_run("", returncode=1)
+            result = app._native_directory_dialog("Pick folder", "/tmp")
+        self.assertIsNone(result)
+
+
 if __name__ == "__main__":
     unittest.main()

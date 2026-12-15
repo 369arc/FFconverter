@@ -116,6 +116,12 @@ else:
 # Paths
 CURRENT_DIR = Path(__file__).parent.absolute()
 
+
+def _applescript_escape(value):
+    """Escape a value for use inside an AppleScript string literal."""
+    return str(value).replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _get_ffmpeg_path():
     """Return the FFmpeg executable to use, preferring a bundled build."""
     exe = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
@@ -3065,12 +3071,15 @@ class FFConverterApp(CTkDnD):
                         filter_str = f"of type {{{ext_quoted}}}"
 
                 script = f'''
-                set theFiles to choose file with prompt "{title}" default location POSIX file "{initial_dir}" with multiple selections allowed {filter_str}
+                set theFiles to choose file with prompt "{_applescript_escape(title)}" default location POSIX file "{_applescript_escape(initial_dir)}" with multiple selections allowed {filter_str}
                 set thePaths to {{}}
                 repeat with f in theFiles
                     set end of thePaths to POSIX path of f
                 end repeat
-                return thePaths as string
+                set AppleScript's text item delimiters to linefeed
+                set thePathText to thePaths as string
+                set AppleScript's text item delimiters to ""
+                return thePathText
                 '''
                 result = sp.run(
                     ["osascript", "-e", script],
@@ -3079,8 +3088,10 @@ class FFConverterApp(CTkDnD):
                     timeout=300,
                 )
                 native_tool_used = True
-                if result.returncode == 0 and result.stdout.strip():
-                    return result.stdout.strip().split(", ")
+                if result.returncode == 0 and result.stdout.strip("\n"):
+                    output = result.stdout.strip("\n")
+                    paths = [line for line in output.split("\n") if line]
+                    return paths or None
                 return None  # Dialog was cancelled
             except Exception:
                 pass
@@ -3248,7 +3259,7 @@ class FFConverterApp(CTkDnD):
             # macOS: Use osascript with AppleScript
             try:
                 script = f'''
-                set theFolder to choose folder with prompt "{title}" default location POSIX file "{initial_dir}"
+                set theFolder to choose folder with prompt "{_applescript_escape(title)}" default location POSIX file "{_applescript_escape(initial_dir)}"
                 return POSIX path of theFolder
                 '''
                 result = sp.run(
