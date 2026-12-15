@@ -503,5 +503,164 @@ class DialogHelperTests(unittest.TestCase):
         self.assertIsNone(result)
 
 
+class FakeFfmpegProcess:
+    def __init__(
+        self,
+        stdout_lines,
+        stderr_lines,
+        returncode=0,
+        poll_result=None,
+    ):
+        self.stdout = list(stdout_lines)
+        self.stderr = list(stderr_lines)
+        self.returncode = returncode
+        self._poll_result = poll_result
+        self.terminated = False
+        self.killed = False
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def poll(self):
+        return self._poll_result
+
+    def terminate(self):
+        self.terminated = True
+
+    def kill(self):
+        self.killed = True
+
+
+class RunFfmpegTests(unittest.TestCase):
+    def make_app(self):
+        app = object.__new__(ffc.FFConverterApp)
+        app.cancel_requested = False
+        app.active_conversion_process = None
+        app._post = mock.Mock(side_effect=lambda callback: callback())
+        app._set_progress = mock.Mock()
+        return app
+
+    def make_job(self):
+        return {"cmd": ["ffmpeg", "-i", "/tmp/clip.mp4", "/tmp/out.mp4"]}
+
+    def test_error_text_comes_from_stderr_not_progress(self):
+        app = self.make_app()
+        process = FakeFfmpegProcess(
+            stdout_lines=[
+                "frame=1\n",
+                "out_time_us=5000000\n",
+                "speed=1.5x\n",
+                "progress=continue\n",
+            ],
+            stderr_lines=[
+                "ffmpeg version 6.0\n",
+                "[in#0] Error opening input: Invalid data found\n",
+                "Conversion failed!\n",
+            ],
+            returncode=1,
+        )
+        with mock.patch.object(
+            ffc.subprocess, "Popen", return_value=process
+        ) as popen:
+            return_code, error_text = app._run_ffmpeg(
+                self.make_job(), 0, 1, 10.0, "Video"
+            )
+
+        self.assertEqual(return_code, 1)
+        self.assertIn("Error opening input", error_text)
+        self.assertIn("Conversion failed!", error_text)
+        for token in ("out_time_us=", "speed=", "progress="):
+            self.assertNotIn(token, error_text)
+        kwargs = popen.call_args.kwargs
+        self.assertEqual(kwargs["stdout"], ffc.subprocess.PIPE)
+        self.assertEqual(kwargs["stderr"], ffc.subprocess.PIPE)
+        self.assertIsNone(app.active_conversion_process)
+
+    def test_stdout_progress_updates_progress(self):
+        app = self.make_app()
+        process = FakeFfmpegProcess(
+            stdout_lines=[
+                "out_time_us=5000000\n",
+                "progress=end\n",
+            ],
+            stderr_lines=[],
+            returncode=0,
+        )
+        with mock.patch.object(ffc.subprocess, "Popen", return_value=process):
+            return_code, error_text = app._run_ffmpeg(
+                self.make_job(), 0, 1, 10.0, "Video"
+            )
+
+        self.assertEqual(return_code, 0)
+        self.assertEqual(error_text, "")
+        self.assertEqual(app._set_progress.call_count, 1)
+        mode, progress = app._set_progress.call_args.args
+        self.assertEqual(mode, "Video")
+        self.assertAlmostEqual(progress, 0.5)
+
+    def test_stderr_tail_keeps_last_50_lines(self):
+        app = self.make_app()
+        stderr_lines = [f"err-{index:03d}\n" for index in range(1, 61)]
+        process = FakeFfmpegProcess(
+            stdout_lines=[],
+            stderr_lines=stderr_lines,
+            returncode=1,
+        )
+        with mock.patch.object(ffc.subprocess, "Popen", return_value=process):
+            _, error_text = app._run_ffmpeg(
+                self.make_job(), 0, 1, 10.0, "Video"
+            )
+
+        lines = error_text.splitlines()
+        self.assertEqual(len(lines), 50)
+        self.assertEqual(lines[0], "err-011")
+        self.assertEqual(lines[-1], "err-060")
+        self.assertNotIn("err-010", lines)
+
+    def test_empty_stderr_falls_back_to_non_progress_stdout(self):
+        app = self.make_app()
+        process = FakeFfmpegProcess(
+            stdout_lines=[
+                "out_time_us=5000000\n",
+                "speed=1.5x\n",
+                "progress=continue\n",
+                "some non-progress message\n",
+            ],
+            stderr_lines=[],
+            returncode=1,
+        )
+        with mock.patch.object(ffc.subprocess, "Popen", return_value=process):
+            _, error_text = app._run_ffmpeg(
+                self.make_job(), 0, 1, 10.0, "Video"
+            )
+
+        self.assertIn("some non-progress message", error_text)
+        for token in ("out_time_us=", "speed=", "progress="):
+            self.assertNotIn(token, error_text)
+
+    def test_summarize_ffmpeg_error_keeps_tail_within_limit(self):
+        text = (
+            "ffmpeg version 6.0\n"
+            "  configuration: "
+            + ("x" * 300)
+            + "\n\nError opening input: Invalid data found\n"
+            "Conversion failed!\n"
+        )
+        summary = ffc.summarize_ffmpeg_error(text, limit=80)
+        self.assertLessEqual(len(summary), 80)
+        self.assertIn("Error opening input", summary)
+        self.assertIn("Conversion failed!", summary)
+        self.assertNotIn("ffmpeg version", summary)
+        self.assertNotIn("\n", summary)
+
+    def test_summarize_ffmpeg_error_normalizes_whitespace(self):
+        self.assertEqual(
+            ffc.summarize_ffmpeg_error("  Error\n\n  bad   input \n"),
+            "Error bad input",
+        )
+        self.assertEqual(ffc.summarize_ffmpeg_error(""), "")
+        self.assertEqual(ffc.summarize_ffmpeg_error("Error", limit=0), "")
+
+
 if __name__ == "__main__":
     unittest.main()

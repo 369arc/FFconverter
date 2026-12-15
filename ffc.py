@@ -704,6 +704,27 @@ def parse_ffmpeg_progress(line: str) -> dict:
     return {}
 
 
+_PROGRESS_LINE_RE = re.compile(
+    r"^(?:frame|fps|stream_\d+_\d+_q|bitrate|total_size|out_time_us|"
+    r"out_time_ms|out_time|dup_frames|drop_frames|speed|progress)="
+)
+
+
+def _is_ffmpeg_progress_line(line: str) -> bool:
+    """Return True for key/value lines emitted by ``-progress pipe:1``."""
+    return bool(_PROGRESS_LINE_RE.match(line.strip()))
+
+
+def summarize_ffmpeg_error(text: str, limit: int = 180) -> str:
+    """Return a short, whitespace-normalized tail of FFmpeg error text."""
+    if not text or limit <= 0:
+        return ""
+    normalized = " ".join(text.split())
+    if len(normalized) <= limit:
+        return normalized
+    return normalized[-limit:]
+
+
 def format_duration(seconds: float) -> str:
     seconds = max(0, int(seconds))
     return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}:{seconds % 60:02d}"
@@ -3873,7 +3894,7 @@ class FFConverterApp(CTkDnD):
                 except OSError:
                     pass
                 failures.append((job["input_path"], error_text))
-                short_error = " ".join(error_text.split())[:180]
+                short_error = summarize_ffmpeg_error(error_text, limit=180)
                 self._post(
                     lambda n=input_name, e=short_error: self._set_status(
                         mode,
@@ -3902,7 +3923,7 @@ class FFConverterApp(CTkDnD):
             )
         elif failures:
             self._set_progress(mode, completed / total if total else 0.0)
-            first_error = " ".join(failures[0][1].split())[:220]
+            first_error = summarize_ffmpeg_error(failures[0][1], limit=220)
             self._set_status(
                 mode,
                 f"Status: Finished with errors: {completed}/{total} converted. "
@@ -3959,7 +3980,7 @@ class FFConverterApp(CTkDnD):
             process = subprocess.Popen(
                 job["cmd"],
                 stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
+                stderr=subprocess.PIPE,
                 text=True,
                 bufsize=1,
             )
@@ -3967,33 +3988,51 @@ class FFConverterApp(CTkDnD):
             return 1, str(exc)
 
         self.active_conversion_process = process
-        tail = deque(maxlen=50)
+        stderr_tail = deque(maxlen=50)
+        stdout_tail = deque(maxlen=50)
         last_ui_update = 0.0
 
+        def drain_stderr():
+            # Keep draining stderr so FFmpeg cannot block on a full pipe.
+            try:
+                if process.stderr is not None:
+                    for line in process.stderr:
+                        stderr_tail.append(line.rstrip())
+            except Exception:
+                pass
+
+        stderr_thread = None
         try:
+            if process.stderr is not None:
+                stderr_thread = threading.Thread(
+                    target=drain_stderr, daemon=True
+                )
+                stderr_thread.start()
             if process.stdout is not None:
                 for line in process.stdout:
-                    tail.append(line.rstrip())
                     info = parse_ffmpeg_progress(line)
-                    if (
-                        "seconds" in info
-                        and total_duration
-                        and total_duration > 0
-                    ):
-                        file_fraction = min(
-                            info["seconds"] / total_duration, 1.0
-                        )
-                        overall = (file_index + file_fraction) / max(
-                            total_files, 1
-                        )
-                        now = time.monotonic()
-                        if now - last_ui_update >= 0.15:
-                            last_ui_update = now
-                            self._post(
-                                lambda value=overall: self._set_progress(
-                                    mode, value
-                                )
+                    if info:
+                        if (
+                            "seconds" in info
+                            and total_duration
+                            and total_duration > 0
+                        ):
+                            file_fraction = min(
+                                info["seconds"] / total_duration, 1.0
                             )
+                            overall = (file_index + file_fraction) / max(
+                                total_files, 1
+                            )
+                            now = time.monotonic()
+                            if now - last_ui_update >= 0.15:
+                                last_ui_update = now
+                                self._post(
+                                    lambda value=overall: self._set_progress(
+                                        mode, value
+                                    )
+                                )
+                    elif not _is_ffmpeg_progress_line(line):
+                        stdout_tail.append(line.rstrip())
                     if self.cancel_requested and process.poll() is None:
                         try:
                             process.terminate()
@@ -4002,7 +4041,7 @@ class FFConverterApp(CTkDnD):
 
             return_code = process.wait()
         except Exception as exc:
-            tail.append(str(exc))
+            stderr_tail.append(str(exc))
             try:
                 process.kill()
             except OSError:
@@ -4012,9 +4051,14 @@ class FFConverterApp(CTkDnD):
             except subprocess.TimeoutExpired:
                 return_code = -1
         finally:
+            if stderr_thread is not None:
+                stderr_thread.join(timeout=2.0)
             self.active_conversion_process = None
 
-        return return_code, "\n".join(tail)
+        error_text = "\n".join(stderr_tail)
+        if not error_text.strip():
+            error_text = "\n".join(stdout_tail)
+        return return_code, error_text
 
     # Bind Help
     def _bind_help_text_for_tab(self, tab_name: str):
