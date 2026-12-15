@@ -178,6 +178,12 @@ python3 -m unittest discover -s tests -v
 ./packaging/build-flatpak.sh   # dist/FFConverter-<version>-x86_64.flatpak
 ```
 
+The unit test suite includes FFmpeg integration tests that run real
+`ffmpeg`/`ffprobe` conversions; they are skipped automatically when FFmpeg is
+not installed. In CI, the `test` job installs FFmpeg and also runs a headless GUI
+smoke test (`python3 ffc.py --smoke-test` under `xvfb-run`) that creates the
+Tk/CustomTkinter window, checks tkdnd, bundled resources, and the FFmpeg binary.
+
 Windows (from PowerShell):
 
 ```powershell
@@ -297,7 +303,7 @@ No registry entries, system files or launch agents are created.
 | `run.sh` | Launcher with dependency/FFmpeg checks |
 | `packaging/` | Reproducible DEB/RPM/portable/user-local installers |
 | `pip-wheels/` | Pure-Python wheels used offline by the build scripts |
-| `tests/` | Unit tests for argument building and helpers |
+| `tests/` | Unit tests for argument building/helpers and real FFmpeg integration tests |
 | `com.ffconverter.FFConverter.yml` | Flatpak manifest |
 
 ## License

@@ -46,6 +46,13 @@ rpm -qlp dist/FFConverter-1.1.1-1.noarch.rpm
 ./packaging/build-flatpak.sh
 ```
 
+The unit test suite includes FFmpeg integration tests that run real
+`ffmpeg`/`ffprobe` conversions; they are skipped automatically when FFmpeg is
+not installed. The `test` job in `.github/workflows/ci.yml` installs FFmpeg and
+runs a headless GUI smoke test via
+`xvfb-run -a timeout 20 python3 ffc.py --smoke-test`, which exercises Tk,
+CustomTkinter, tkdnd, bundled resources, and the FFmpeg binary.
+
 The release workflow in `.github/workflows/ci.yml` builds the packages on
 Ubuntu and runs the unit tests. The ARM64 workflow builds the portable archive
 on `ubuntu-24.04-arm`.

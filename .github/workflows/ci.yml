@@ -18,7 +18,7 @@ jobs:
       - name: Install runtime and test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3 python3-tk xvfb
+          sudo apt-get install -y python3 python3-tk xvfb ffmpeg libxcursor1
       - name: Vendor Python dependencies
         run: python3 packaging/vendor.py vendor
       - name: Unit tests
@@ -30,6 +30,7 @@ jobs:
           PYTHONPATH: vendor
         run: |
           xvfb-run -a timeout 8 python3 ffc.py --version
+          xvfb-run -a timeout 20 python3 ffc.py --smoke-test
 
   deb:
     runs-on: ubuntu-24.04
